@@ -16,4 +16,5 @@
 | task-8 | Settings Dashboard UI | completed | Audio device switching, HSL sliders, volume IPC, Puter login onboarding card. |
 | task-9 | PyInstaller Packaging | completed | Compile Python to whisper-backend.exe with VAD model and sounddevice, onnxruntime, ctranslate2, faster_whisper hidden imports. |
 | task-10 | Electron Setup Packaging | completed | Packaged custom Electron application and extraResources backend binary into a native Windows installer Setup.exe using electron-builder. |
+| task-11 | Dynamic Import for Puter.js | completed | Refactored main.js to dynamically import @heyputer/puter.js/src/init.cjs to avoid CJS/ESM conflict. Tested dev execution and successfully packaged production setup.exe. |
 

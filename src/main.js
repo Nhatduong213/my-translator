@@ -4,7 +4,20 @@ const path = require('path');
 const fs = require('fs');
 const child_process = require('child_process');
 const readline = require('readline');
-const { init, getAuthToken } = require('@heyputer/puter.js/src/init.cjs');
+let init = null;
+let getAuthToken = null;
+
+async function loadPuter() {
+    try {
+        const module = await import('@heyputer/puter.js/src/init.cjs');
+        init = module.init;
+        getAuthToken = module.getAuthToken;
+        console.log("Puter SDK loaded dynamically.");
+    } catch (e) {
+        console.error("Failed to load Puter SDK dynamically:", e);
+    }
+}
+
 
 let isDev = !app.isPackaged;
 let pythonProcess = null;
@@ -308,8 +321,9 @@ ipcMain.on('window-action', (event, action) => {
 });
 
 // App lifecycle
-app.on('ready', () => {
+app.on('ready', async () => {
     loadConfig();
+    await loadPuter();
     initPuterSDK();
     createOverlayWindow();
     createSettingsWindow();
