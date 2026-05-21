@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     onBackendStatus: (callback) => ipcRenderer.on('backend-status', (event, value) => callback(value)),
     onAuthRequired: (callback) => ipcRenderer.on('auth-required', (event, value) => callback(value)),
     onAuthSuccess: (callback) => ipcRenderer.on('auth-success', (event, value) => callback(value)),
+    onAuthError: (callback) => ipcRenderer.on('auth-error', (event, message) => callback(message)),
     
     // Settings API
     updateSettings: (settings) => ipcRenderer.send('update-settings', settings),

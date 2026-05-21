@@ -258,8 +258,17 @@ ipcMain.on('update-settings', (event, newSettings) => {
 
 ipcMain.on('authenticate-puter', async (event) => {
     console.log("Triggering Puter.js OAuth browser authentication...");
+    
+    // 2 minutes timeout (120,000 ms)
+    const authTimeout = setTimeout(() => {
+        console.error("Puter authentication timed out after 2 minutes.");
+        settingsWindow?.webContents.send('auth-error', "Authentication timed out. Please try again.");
+        overlayWindow?.webContents.send('auth-error', "Authentication timed out. Please try again.");
+    }, 120000);
+
     try {
         const token = await getAuthToken();
+        clearTimeout(authTimeout);
         if (token) {
             config.puterToken = token;
             saveConfig();
@@ -271,9 +280,16 @@ ipcMain.on('authenticate-puter', async (event) => {
             
             // Resume any queued items
             processQueue();
+        } else {
+            settingsWindow?.webContents.send('auth-error', "No authentication token was returned.");
+            overlayWindow?.webContents.send('auth-error', "No authentication token was returned.");
         }
     } catch (err) {
+        clearTimeout(authTimeout);
         console.error("Puter Auth Error:", err);
+        const errMsg = err && err.message ? err.message : String(err);
+        settingsWindow?.webContents.send('auth-error', errMsg);
+        overlayWindow?.webContents.send('auth-error', errMsg);
     }
 });
 

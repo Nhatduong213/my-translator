@@ -17,7 +17,7 @@
       <div class="card-icon">⚡</div>
       <div class="card-content">
         <h3>Connect Puter API</h3>
-        <p>Puter.js requires a quick authentication to handle AI translation services.</p>
+        <p id="auth-desc">Puter.js requires a quick authentication to handle AI translation services.</p>
         <button id="auth-btn" class="btn primary-btn">Link Puter Account</button>
       </div>
     </div>
@@ -251,10 +251,25 @@
       authPanel.classList.remove('hidden');
       authBtn.innerText = 'Link Puter Account';
       authBtn.disabled = false;
+      const desc = document.getElementById('auth-desc');
+      if (desc) {
+        desc.innerText = 'Puter.js requires a quick authentication to handle AI translation services.';
+        desc.style.color = '';
+      }
     });
 
     window.electronAPI.onAuthSuccess(() => {
       authPanel.classList.add('hidden');
+    });
+
+    window.electronAPI.onAuthError((message) => {
+      authBtn.innerText = 'Link Puter Account';
+      authBtn.disabled = false;
+      const desc = document.getElementById('auth-desc');
+      if (desc) {
+        desc.innerText = `Authentication Error: ${message}`;
+        desc.style.color = '#ff6b6b';
+      }
     });
 
     window.electronAPI.onToggleLayoutMode((isEditMode) => {
