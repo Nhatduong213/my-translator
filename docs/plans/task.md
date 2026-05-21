@@ -18,4 +18,5 @@
 | task-10 | Electron Setup Packaging | completed | Packaged custom Electron application and extraResources backend binary into a native Windows installer Setup.exe using electron-builder. |
 | task-11 | Dynamic Import for Puter.js | completed | Refactored main.js to dynamically import @heyputer/puter.js/src/init.cjs to avoid CJS/ESM conflict. Tested dev execution and successfully packaged production setup.exe. |
 | task-12 | Standard Streams & Console Hide | completed | Added sys.stdout/stderr NoneType guards in Python backend, added windowsHide: true in Electron spawn configuration, and successfully recompiled PyInstaller backend and Electron Setup installer. |
+| task-13 | Dynamic WASAPI Loopback Channels | completed | Auto-detected input device channels dynamically, updated mono/stereo/multi-channel downmix logic, ran test suites, and recompiled the backend and setup binaries successfully. |
 

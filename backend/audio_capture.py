@@ -27,8 +27,12 @@ class AudioStreamMixer:
         self._pending_mic = mono * self.mic_vol
 
     def _loopback_callback(self, indata, frames, time, status):
-        # Capture loopback, downmix to mono, and scale
-        mono = np.mean(indata, axis=1) if indata.ndim > 1 else indata.flatten()
+        # Capture loopback, downmix to mono (if stereo/multi-channel), and scale
+        if indata.ndim > 1 and indata.shape[1] > 1:
+            mono = np.mean(indata, axis=1)
+        else:
+            mono = indata.flatten()
+
         if len(mono) < self.block_size:
             mono = np.pad(mono, (0, self.block_size - len(mono)))
         elif len(mono) > self.block_size:
@@ -50,9 +54,17 @@ class AudioStreamMixer:
         if device_index is None:
             device_index = self.find_wasapi_loopback_device()
             
+        try:
+            device_info = sd.query_devices(device_index)
+            channels = min(device_info.get('max_input_channels', 2), 2)
+            if channels < 1:
+                channels = 1
+        except Exception:
+            channels = 1
+
         self.loopback_stream = sd.InputStream(
             device=device_index,
-            channels=2,
+            channels=channels,
             samplerate=self.sample_rate,
             blocksize=self.block_size,
             callback=self._loopback_callback
