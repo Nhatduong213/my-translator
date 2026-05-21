@@ -1,20 +1,28 @@
 # backend/vad.py
 import os
+import sys
 import urllib.request
 import numpy as np
 import onnxruntime as ort
 from collections import deque
+
+def _get_default_model_path():
+    if getattr(sys, 'frozen', False):
+        # Running as PyInstaller bundle
+        base = sys._MEIPASS
+    else:
+        base = os.path.dirname(os.path.abspath(__file__))
+    return os.path.join(base, "silero_vad.onnx")
 
 class SileroVAD:
     OFFICIAL_URL = "https://github.com/snakers4/silero-vad/raw/master/src/silero_vad/data/silero_vad.onnx"
     
     def __init__(self, model_path=None):
         if model_path is None:
-            # Save to same directory as vad.py
-            dir_path = os.path.dirname(os.path.abspath(__file__))
-            model_path = os.path.join(dir_path, "silero_vad.onnx")
+            model_path = _get_default_model_path()
             
         self.model_path = model_path
+
         self._ensure_model_exists()
         
         # Load ONNX model
