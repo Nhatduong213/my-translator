@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>MyTranslator Settings</title>
+  <link rel="stylesheet" href="settings.css">
+</head>
+<body class="dark-theme">
+  <div class="container">
+    <header>
+      <h1>MyTranslator</h1>
+      <span class="version">v1.0.0</span>
+    </header>
+
+    <!-- Onboarding Panel (Auth Required) -->
+    <div id="auth-panel" class="card highlight-card hidden">
+      <div class="card-icon">⚡</div>
+      <div class="card-content">
+        <h3>Connect Puter API</h3>
+        <p>Puter.js requires a quick authentication to handle AI translation services.</p>
+        <button id="auth-btn" class="btn primary-btn">Link Puter Account</button>
+      </div>
+    </div>
+
+    <!-- System Status Card -->
+    <div class="card">
+      <h3>System Status</h3>
+      <div class="status-row">
+        <div class="status-indicator" id="status-bulb"></div>
+        <span id="status-text">Connecting to backend...</span>
+      </div>
+    </div>
+
+    <!-- Audio Settings -->
+    <div class="card">
+      <h3>Audio Mixer Config</h3>
+      
+      <div class="input-group">
+        <div class="label-row">
+          <label for="loopback-vol">WASAPI Loopback (Desktop Audio)</label>
+          <span id="loopback-vol-val" class="badge">100%</span>
+        </div>
+        <input type="range" id="loopback-vol" min="0" max="100" value="100">
+      </div>
+
+      <div class="input-group">
+        <div class="label-row">
+          <div class="toggle-row">
+            <input type="checkbox" id="mic-enabled">
+            <label for="mic-enabled">Enable Microphone Mix-in</label>
+          </div>
+          <span id="mic-vol-val" class="badge">0%</span>
+        </div>
+        <input type="range" id="mic-vol" min="0" max="100" value="0" disabled>
+      </div>
+
+      <div class="input-group" id="mic-select-group">
+        <label for="mic-device">Microphone Device</label>
+        <select id="mic-device">
+          <option value="">Default input device</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Translation Options -->
+    <div class="card">
+      <h3>Translation Options</h3>
+      
+      <div class="select-row">
+        <div class="select-col">
+          <label for="source-lang">Speech Source</label>
+          <select id="source-lang">
+            <option value="auto">Auto-Detect</option>
+            <option value="en">English</option>
+            <option value="es">Spanish</option>
+            <option value="ja">Japanese</option>
+            <option value="zh">Chinese</option>
+            <option value="ru">Russian</option>
+            <option value="de">German</option>
+            <option value="fr">French</option>
+            <option value="ko">Korean</option>
+          </select>
+        </div>
+        
+        <div class="select-col">
+          <label for="target-lang">Translation Target</label>
+          <select id="target-lang">
+            <option value="English">English</option>
+            <option value="Spanish">Spanish</option>
+            <option value="Japanese">Japanese</option>
+            <option value="Chinese">Chinese</option>
+            <option value="Russian">Russian</option>
+            <option value="German">German</option>
+            <option value="French">French</option>
+            <option value="Korean">Korean</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <!-- Layout & Window Settings -->
+    <div class="card">
+      <h3>Overlay Layout</h3>
+      <p class="description">Move or resize the subtitles. Press Ctrl+Shift+L anywhere to toggle.</p>
+      <button id="layout-toggle-btn" class="btn secondary-btn">Toggle Position Edit Mode</button>
+    </div>
+  </div>
+
+  <script>
+    // Elements
+    const authPanel = document.getElementById('auth-panel');
+    const authBtn = document.getElementById('auth-btn');
+    const statusBulb = document.getElementById('status-bulb');
+    const statusText = document.getElementById('status-text');
+    
+    const loopbackVol = document.getElementById('loopback-vol');
+    const loopbackVolVal = document.getElementById('loopback-vol-val');
+    const micVol = document.getElementById('mic-vol');
+    const micVolVal = document.getElementById('mic-vol-val');
+    const micEnabled = document.getElementById('mic-enabled');
+    const micDevice = document.getElementById('mic-device');
+    
+    const sourceLang = document.getElementById('source-lang');
+    const targetLang = document.getElementById('target-lang');
+    const layoutToggleBtn = document.getElementById('layout-toggle-btn');
+
+    let currentSettings = {};
+    let allDevices = [];
+
+    // Initialize UI from saved config
+    async function initSettings() {
+      currentSettings = await window.electronAPI.getSettings();
+      
+      // Update values in UI
+      loopbackVol.value = Math.round((currentSettings.loopback_vol ?? 1.0) * 100);
+      loopbackVolVal.innerText = `${loopbackVol.value}%`;
+
+      micVol.value = Math.round((currentSettings.mic_vol ?? 0.0) * 100);
+      micVolVal.innerText = `${micVol.value}%`;
+
+      micEnabled.checked = !!currentSettings.mic_enabled;
+      micVol.disabled = !micEnabled.checked;
+
+      sourceLang.value = currentSettings.source_lang ?? 'auto';
+      targetLang.value = currentSettings.target_lang ?? 'English';
+
+      if (currentSettings.authStatus === 'connected') {
+        authPanel.classList.add('hidden');
+      } else {
+        authPanel.classList.remove('hidden');
+      }
+
+      updateLayoutBtnState(!!currentSettings.isLayoutEditMode);
+    }
+
+    function updateLayoutBtnState(isEdit) {
+      if (isEdit) {
+        layoutToggleBtn.innerText = 'Lock Subtitles Position';
+        layoutToggleBtn.className = 'btn warning-btn';
+      } else {
+        layoutToggleBtn.innerText = 'Toggle Position Edit Mode';
+        layoutToggleBtn.className = 'btn secondary-btn';
+      }
+    }
+
+    // Handle updates
+    function handleUpdate() {
+      const updated = {
+        loopback_vol: parseFloat(loopbackVol.value) / 100,
+        mic_vol: parseFloat(micVol.value) / 100,
+        mic_enabled: micEnabled.checked,
+        mic_device_index: micDevice.value === "" ? null : parseInt(micDevice.value),
+        source_lang: sourceLang.value,
+        target_lang: targetLang.value
+      };
+      window.electronAPI.updateSettings(updated);
+    }
+
+    // Populate devices dropdown
+    function populateDevices(devices) {
+      allDevices = devices || [];
+      const currentVal = micDevice.value;
+      
+      // Clear options
+      micDevice.innerHTML = '<option value="">Default input device</option>';
+      
+      // Filter input devices
+      const inputDevices = allDevices.filter(d => d.max_input_channels > 0);
+      
+      inputDevices.forEach(d => {
+        const opt = document.createElement('option');
+        opt.value = d.index;
+        opt.innerText = `${d.name} (${d.hostapi})`;
+        if (currentSettings.mic_device_index === d.index) {
+          opt.selected = true;
+        }
+        micDevice.appendChild(opt);
+      });
+    }
+
+    // Event Listeners
+    loopbackVol.addEventListener('input', () => {
+      loopbackVolVal.innerText = `${loopbackVol.value}%`;
+      handleUpdate();
+    });
+
+    micVol.addEventListener('input', () => {
+      micVolVal.innerText = `${micVol.value}%`;
+      handleUpdate();
+    });
+
+    micEnabled.addEventListener('change', () => {
+      micVol.disabled = !micEnabled.checked;
+      handleUpdate();
+    });
+
+    micDevice.addEventListener('change', handleUpdate);
+    sourceLang.addEventListener('change', handleUpdate);
+    targetLang.addEventListener('change', handleUpdate);
+
+    authBtn.addEventListener('click', () => {
+      window.electronAPI.authenticatePuter();
+      authBtn.innerText = 'Connecting...';
+      authBtn.disabled = true;
+    });
+
+    layoutToggleBtn.addEventListener('click', () => {
+      window.electronAPI.windowAction('toggle-layout');
+    });
+
+    // Electron API Messages
+    window.electronAPI.onBackendStatus((status) => {
+      // Update status visual representation
+      if (status.state === 'listening' || status.state === 'transcribing') {
+        statusBulb.className = 'status-bulb active';
+        statusText.innerText = status.message || 'Listening for audio...';
+      } else if (status.state === 'downloading_model') {
+        statusBulb.className = 'status-bulb warning';
+        statusText.innerText = status.message || 'Downloading model dependencies...';
+      } else if (status.state === 'error') {
+        statusBulb.className = 'status-bulb error';
+        statusText.innerText = status.message || 'Error occurred';
+      }
+      
+      if (status.devices) {
+        populateDevices(status.devices);
+      }
+    });
+
+    window.electronAPI.onAuthRequired(() => {
+      authPanel.classList.remove('hidden');
+      authBtn.innerText = 'Link Puter Account';
+      authBtn.disabled = false;
+    });
+
+    window.electronAPI.onAuthSuccess(() => {
+      authPanel.classList.add('hidden');
+    });
+
+    window.electronAPI.onToggleLayoutMode((isEditMode) => {
+      updateLayoutBtnState(isEditMode);
+    });
+
+    // Start
+    initSettings();
+  </script>
+</body>
+</html>
