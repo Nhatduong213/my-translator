@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Subtitle Overlay</title>
+  <link rel="stylesheet" href="overlay.css">
+</head>
+<body>
+  <div id="subtitle-card" class="glassmorphism">
+    <div id="edit-overlay" class="hidden">Layout Edit Mode (Drag to Move / Ctrl+Shift+L to Exit)</div>
+    <div id="translated-text">Waiting for speech...</div>
+    <div id="original-text"></div>
+    <div id="status-container">
+      <div id="transcribing-dot" class="pulsing-dot hidden"></div>
+      <span id="status-message" class="status-msg hidden">Listening</span>
+    </div>
+  </div>
+
+  <script>
+    const subtitleCard = document.getElementById('subtitle-card');
+    const editOverlay = document.getElementById('edit-overlay');
+    const translatedText = document.getElementById('translated-text');
+    const originalText = document.getElementById('original-text');
+    const transcribingDot = document.getElementById('transcribing-dot');
+    const statusMessage = document.getElementById('status-message');
+
+    window.electronAPI.onDisplayCaption((caption) => {
+      translatedText.innerText = caption.translated;
+      originalText.innerText = caption.original;
+      
+      // Auto scroll or fade-out effects could go here, but a clean text replace is standard.
+    });
+    
+    window.electronAPI.onBackendStatus((status) => {
+      if (status.state === 'transcribing') {
+        transcribingDot.classList.remove('hidden');
+        statusMessage.innerText = 'Transcribing...';
+        statusMessage.className = 'status-msg transcribing';
+        statusMessage.classList.remove('hidden');
+      } else if (status.state === 'downloading_model') {
+        transcribingDot.classList.add('hidden');
+        statusMessage.innerText = 'Whisper Downloading...';
+        statusMessage.className = 'status-msg warning';
+        statusMessage.classList.remove('hidden');
+      } else if (status.state === 'error') {
+        transcribingDot.classList.add('hidden');
+        statusMessage.innerText = status.message || 'Error';
+        statusMessage.className = 'status-msg error';
+        statusMessage.classList.remove('hidden');
+      } else if (status.state === 'listening') {
+        transcribingDot.classList.add('hidden');
+        statusMessage.classList.add('hidden');
+      }
+    });
+
+    window.electronAPI.onToggleLayoutMode((isEditMode) => {
+      if (isEditMode) {
+        subtitleCard.classList.add('layout-edit-mode');
+        editOverlay.classList.remove('hidden');
+      } else {
+        subtitleCard.classList.remove('layout-edit-mode');
+        editOverlay.classList.add('hidden');
+      }
+    });
+  </script>
+</body>
+</html>

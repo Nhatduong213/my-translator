@@ -12,6 +12,6 @@
 | task-4 | Local Speech Recognition | completed | Whisper ASR engine with cached CUDA support checks and 2/2 tests passing. |
 | task-5 | Python Main Orchestration | completed | State machine loop, EOF reader, 15s limit, stdout JSON streaming implemented. |
 | task-6 | Electron Main & Puter Queue | completed | Spawn backend, process translation queue safely with local persistent config. |
-| task-7 | Subtitle Overlay UI | pending | Semi-transparent card, Outfit local font. |
+| task-7 | Subtitle Overlay UI | completed | Semi-transparent glassmorphic card, local Outfit font woff2 assets loaded. |
 | task-8 | Settings Dashboard UI | pending | Audio device switching, HSL sliders, volume IPC. |
 | task-9 | PyInstaller Packaging | pending | Compile Python to whisper-backend.exe. |
