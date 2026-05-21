@@ -17,4 +17,5 @@
 | task-9 | PyInstaller Packaging | completed | Compile Python to whisper-backend.exe with VAD model and sounddevice, onnxruntime, ctranslate2, faster_whisper hidden imports. |
 | task-10 | Electron Setup Packaging | completed | Packaged custom Electron application and extraResources backend binary into a native Windows installer Setup.exe using electron-builder. |
 | task-11 | Dynamic Import for Puter.js | completed | Refactored main.js to dynamically import @heyputer/puter.js/src/init.cjs to avoid CJS/ESM conflict. Tested dev execution and successfully packaged production setup.exe. |
+| task-12 | Standard Streams & Console Hide | completed | Added sys.stdout/stderr NoneType guards in Python backend, added windowsHide: true in Electron spawn configuration, and successfully recompiled PyInstaller backend and Electron Setup installer. |
 

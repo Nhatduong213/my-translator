@@ -103,6 +103,7 @@ function spawnBackend() {
 
     pythonProcess = child_process.spawn(command, spawnArgs, {
         stdio: ['pipe', 'pipe', 'inherit'],
+        windowsHide: true,
         env: {
             ...process.env,
             HF_HOME: path.join(app.getPath('userData'), 'models')

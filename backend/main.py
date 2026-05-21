@@ -1,7 +1,14 @@
 # backend/main.py
 import sys
-import json
 import os
+
+# Fix for PyInstaller --noconsole mode NoneType streams
+if sys.stdout is None:
+    sys.stdout = open(os.devnull, 'w')
+if sys.stderr is None:
+    sys.stderr = open(os.devnull, 'w')
+
+import json
 import signal
 import threading
 import time
