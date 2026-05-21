@@ -89,7 +89,11 @@ function spawnBackend() {
     console.log(`Spawning backend: ${command} ${spawnArgs.join(' ')}`);
 
     pythonProcess = child_process.spawn(command, spawnArgs, {
-        stdio: ['pipe', 'pipe', 'inherit']
+        stdio: ['pipe', 'pipe', 'inherit'],
+        env: {
+            ...process.env,
+            HF_HOME: path.join(app.getPath('userData'), 'models')
+        }
     });
 
     const rl = readline.createInterface({ input: pythonProcess.stdout });

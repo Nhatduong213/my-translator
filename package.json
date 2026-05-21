@@ -4,13 +4,32 @@
   "description": "Real-time translator overlay utilizing local Whisper and Puter.js",
   "main": "src/main.js",
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "dist": "electron-builder --win"
+  },
+  "build": {
+    "appId": "com.mytranslator.overlay",
+    "productName": "Real-Time Translator",
+    "win": {
+      "target": "nsis"
+    },
+    "extraResources": [
+      {
+        "from": "dist/whisper-backend.exe",
+        "to": "backend/whisper-backend.exe"
+      }
+    ],
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
   },
   "dependencies": {
     "@fontsource/outfit": "^5.2.8",
     "@heyputer/puter.js": "^2.0.0-beta"
   },
   "devDependencies": {
-    "electron": "^28.0.0"
+    "electron": "^28.0.0",
+    "electron-builder": "^26.8.1"
   }
 }
