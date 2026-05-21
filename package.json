@@ -1,0 +1,15 @@
+{
+  "name": "my-translator",
+  "version": "1.0.0",
+  "description": "Real-time translator overlay utilizing local Whisper and Puter.js",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "dependencies": {
+    "@heyputer/puter.js": "^2.0.0-beta"
+  },
+  "devDependencies": {
+    "electron": "^28.0.0"
+  }
+}

@@ -1,0 +1,12 @@
+node_modules/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+backend/silero_vad.onnx
+backend/whisper-backend.exe
+dist/
+build/
+*.spec
+*.log
