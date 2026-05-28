@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <title>MyTranslator Settings</title>
   <link rel="stylesheet" href="settings.css">
+  <script src="https://js.puter.com/v2/"></script>
 </head>
 <body class="dark-theme">
   <div class="container">
@@ -54,6 +55,14 @@
         <input type="range" id="mic-vol" min="0" max="100" value="0" disabled>
       </div>
 
+      <div class="input-group" id="loopback-select-group">
+        <label for="loopback-select">🔊 Loopback Device (System Audio)</label>
+        <select id="loopback-select">
+          <option value="">-- Chọn thiết bị --</option>
+        </select>
+        <button id="apply-loopback" class="btn secondary-btn" style="margin-top: 10px;">Áp dụng Loopback</button>
+      </div>
+
       <div class="input-group" id="mic-select-group">
         <label for="mic-device">Microphone Device</label>
         <select id="mic-device">
@@ -85,14 +94,21 @@
         <div class="select-col">
           <label for="target-lang">Translation Target</label>
           <select id="target-lang">
-            <option value="English">English</option>
-            <option value="Spanish">Spanish</option>
-            <option value="Japanese">Japanese</option>
-            <option value="Chinese">Chinese</option>
-            <option value="Russian">Russian</option>
-            <option value="German">German</option>
-            <option value="French">French</option>
-            <option value="Korean">Korean</option>
+            <option value="vi">🇻🇳 Tiếng Việt</option>
+            <option value="en">🇺🇸 English</option>
+            <option value="fr">🇫🇷 French</option>
+            <option value="ja">🇯🇵 Japanese</option>
+            <option value="ko">🇰🇷 Korean</option>
+            <option value="zh">🇨🇳 Chinese</option>
+            <option value="es">🇪🇸 Spanish</option>
+            <option value="de">🇩🇪 German</option>
+            <option value="th">🇹🇭 Thai</option>
+            <option value="ru">🇷🇺 Russian</option>
+            <option value="ar">🇸🇦 Arabic</option>
+            <option value="pt">🇧🇷 Portuguese</option>
+            <option value="it">🇮🇹 Italian</option>
+            <option value="hi">🇮🇳 Hindi</option>
+            <option value="id">🇮🇩 Indonesian</option>
           </select>
         </div>
       </div>
@@ -142,9 +158,9 @@
       micVol.disabled = !micEnabled.checked;
 
       sourceLang.value = currentSettings.source_lang ?? 'auto';
-      targetLang.value = currentSettings.target_lang ?? 'English';
+      targetLang.value = currentSettings.target_lang ?? 'vi';
 
-      if (currentSettings.authStatus === 'connected') {
+      if (puter.auth.isSignedIn()) {
         authPanel.classList.add('hidden');
       } else {
         authPanel.classList.remove('hidden');
@@ -169,7 +185,8 @@
         loopback_vol: parseFloat(loopbackVol.value) / 100,
         mic_vol: parseFloat(micVol.value) / 100,
         mic_enabled: micEnabled.checked,
-        mic_device_index: micDevice.value === "" ? null : parseInt(micDevice.value),
+        mic_device_name: micDevice.value === "" ? null : micDevice.value,
+        loopback_device_name: document.getElementById('loopback-select').value === "" ? null : document.getElementById('loopback-select').value,
         source_lang: sourceLang.value,
         target_lang: targetLang.value
       };
@@ -199,6 +216,7 @@
     }
 
     // Event Listeners
+    document.getElementById('apply-loopback').onclick = handleUpdate;
     loopbackVol.addEventListener('input', () => {
       loopbackVolVal.innerText = `${loopbackVol.value}%`;
       handleUpdate();
@@ -218,10 +236,21 @@
     sourceLang.addEventListener('change', handleUpdate);
     targetLang.addEventListener('change', handleUpdate);
 
-    authBtn.addEventListener('click', () => {
-      window.electronAPI.authenticatePuter();
+    authBtn.addEventListener('click', async () => {
       authBtn.innerText = 'Connecting...';
       authBtn.disabled = true;
+      try {
+          await puter.auth.signIn();
+          authPanel.classList.add('hidden');
+      } catch(e) {
+          authBtn.innerText = 'Link Puter Account';
+          authBtn.disabled = false;
+          const desc = document.getElementById('auth-desc');
+          if (desc) {
+              desc.innerText = `Authentication Error: ${e.message || String(e)}`;
+              desc.style.color = '#ff6b6b';
+          }
+      }
     });
 
     layoutToggleBtn.addEventListener('click', () => {
@@ -242,34 +271,39 @@
         statusText.innerText = status.message || 'Error occurred';
       }
       
-      if (status.devices) {
-        populateDevices(status.devices);
-      }
     });
 
-    window.electronAPI.onAuthRequired(() => {
-      authPanel.classList.remove('hidden');
-      authBtn.innerText = 'Link Puter Account';
-      authBtn.disabled = false;
-      const desc = document.getElementById('auth-desc');
-      if (desc) {
-        desc.innerText = 'Puter.js requires a quick authentication to handle AI translation services.';
-        desc.style.color = '';
-      }
-    });
+    window.electronAPI.onDeviceList((devices) => {
+        const loopbackSelect = document.getElementById('loopback-select');
+        const currentLoopbackVal = currentSettings.loopback_device_name || loopbackSelect.value;
+        loopbackSelect.innerHTML = '<option value="">-- Default Windows Speaker --</option>';
+        if (devices.loopbacks) {
+            devices.loopbacks.forEach(d => {
+                const opt = document.createElement('option');
+                opt.value = d.name;
+                opt.textContent = d.name;
+                if (currentLoopbackVal === d.name) {
+                    opt.selected = true;
+                } else if (!currentLoopbackVal && d.name.toLowerCase().includes('usb')) {
+                    opt.selected = true;
+                }
+                loopbackSelect.appendChild(opt);
+            });
+        }
 
-    window.electronAPI.onAuthSuccess(() => {
-      authPanel.classList.add('hidden');
-    });
-
-    window.electronAPI.onAuthError((message) => {
-      authBtn.innerText = 'Link Puter Account';
-      authBtn.disabled = false;
-      const desc = document.getElementById('auth-desc');
-      if (desc) {
-        desc.innerText = `Authentication Error: ${message}`;
-        desc.style.color = '#ff6b6b';
-      }
+        const currentMicVal = currentSettings.mic_device_name || micDevice.value;
+        micDevice.innerHTML = '<option value="">Default input device</option>';
+        if (devices.mics) {
+            devices.mics.forEach(d => {
+                const opt = document.createElement('option');
+                opt.value = d.name;
+                opt.textContent = d.name;
+                if (currentMicVal === d.name) {
+                    opt.selected = true;
+                }
+                micDevice.appendChild(opt);
+            });
+        }
     });
 
     window.electronAPI.onToggleLayoutMode((isEditMode) => {

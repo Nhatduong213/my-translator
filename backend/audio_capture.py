@@ -1,7 +1,9 @@
 # backend/audio_capture.py
 import queue
-import sounddevice as sd
+import threading
 import numpy as np
+import soundcard as sc
+from scipy import signal as scipy_signal
 
 class AudioStreamMixer:
     def __init__(self, sample_rate=16000, block_size=512):
@@ -11,112 +13,128 @@ class AudioStreamMixer:
         self.loopback_vol = 1.0
         self.mic_vol = 0.0
         self.mic_enabled = False
-        
-        self.loopback_stream = None
-        self.mic_stream = None
+
+        self._loopback_running = False
+        self._mic_running = False
+        self._loopback_thread = None
+        self._mic_thread = None
         self._pending_mic = np.zeros(block_size, dtype=np.float32)
 
-    def _mic_callback(self, indata, frames, time, status):
-        # Capture mic, downmix to mono, and scale
-        mono = np.mean(indata, axis=1) if indata.ndim > 1 else indata.flatten()
-        # Ensure block size matches exactly
-        if len(mono) < self.block_size:
-            mono = np.pad(mono, (0, self.block_size - len(mono)))
-        elif len(mono) > self.block_size:
-            mono = mono[:self.block_size]
-        self._pending_mic = mono * self.mic_vol
+        self.loopback_device = None
+        self.mic_device = None
 
-    def _loopback_callback(self, indata, frames, time, status):
-        # Capture loopback, downmix to mono (if stereo/multi-channel), and scale
-        if indata.ndim > 1 and indata.shape[1] > 1:
-            mono = np.mean(indata, axis=1)
+    @staticmethod
+    def list_loopback_devices():
+        return sc.all_microphones(include_loopback=True)
+
+    @staticmethod
+    def list_speakers():
+        return sc.all_speakers()
+
+    def start_loopback(self, device_name=None):
+        """Bắt system audio qua WASAPI loopback"""
+        self._loopback_running = True
+
+        # Tìm loopback device
+        all_loopbacks = [m for m in sc.all_microphones(include_loopback=True)
+                         if 'loopback' in str(m).lower()]
+
+        if device_name:
+            # User chọn thủ công từ settings
+            matches = [m for m in all_loopbacks if device_name.lower() in str(m).lower()]
+            self.loopback_device = matches[0] if matches else None
         else:
-            mono = indata.flatten()
+            # Tự động tìm loopback khớp với default speaker của Windows
+            try:
+                default_speaker_name = sc.default_speaker().name
+                matches = [m for m in all_loopbacks 
+                          if default_speaker_name.lower() in str(m).lower()]
+                self.loopback_device = matches[0] if matches else all_loopbacks[0]
+                print(f"[AUDIO] Default speaker: {default_speaker_name}", flush=True)
+                print(f"[AUDIO] Dùng loopback: {self.loopback_device}", flush=True)
+            except Exception:
+                self.loopback_device = all_loopbacks[0] if all_loopbacks else None
 
-        if len(mono) < self.block_size:
-            mono = np.pad(mono, (0, self.block_size - len(mono)))
-        elif len(mono) > self.block_size:
-            mono = mono[:self.block_size]
-            
-        loopback = mono * self.loopback_vol
+        if self.loopback_device is None:
+            raise RuntimeError("Không tìm thấy WASAPI loopback device!")
+
+        self._loopback_thread = threading.Thread(
+            target=self._loopback_loop, daemon=True
+        )
+        self._loopback_thread.start()
         
-        # Mix in microphone input aligned to loopback time frame
-        if self.mic_enabled:
-            mic = self._pending_mic
-            mixed = loopback + mic
-        else:
-            mixed = loopback
-            
-        self.audio_queue.put(mixed.astype(np.float32))
+    def switch_loopback(self, device_name):
+        self._loopback_running = False
+        if self._loopback_thread and self._loopback_thread.is_alive():
+            self._loopback_thread.join(timeout=1.0)
+        self.start_loopback(device_name)
 
-    def start_loopback(self, device_index=None):
-        # If device_index is None, we find the default WASAPI loopback device
-        if device_index is None:
-            device_index = self.find_wasapi_loopback_device()
-            
+    def _loopback_loop(self):
         try:
-            device_info = sd.query_devices(device_index)
-            channels = min(device_info.get('max_input_channels', 2), 2)
-            if channels < 1:
-                channels = 1
-        except Exception:
-            channels = 1
+            with self.loopback_device.recorder(
+                samplerate=48000,       # thu ở 48000Hz
+                channels=2,
+                blocksize=self.block_size
+            ) as rec:
+                while self._loopback_running:
+                    frame = rec.record(numframes=self.block_size)
+                    mono = frame.mean(axis=1).astype(np.float32) * self.loopback_vol
+                    mono = np.nan_to_num(mono, nan=0.0)
+                    
+                    # Resample 48000Hz → 16000Hz
+                    resampled = scipy_signal.resample_poly(mono, 1, 3).astype(np.float32)
+                    
+                    if self.mic_enabled:
+                        mixed = resampled + self._pending_mic
+                    else:
+                        mixed = resampled
 
-        self.loopback_stream = sd.InputStream(
-            device=device_index,
-            channels=channels,
-            samplerate=self.sample_rate,
-            blocksize=self.block_size,
-            callback=self._loopback_callback
-        )
-        self.loopback_stream.start()
+                    self.audio_queue.put(mixed)
+        except Exception as e:
+            print(f"[AUDIO ERROR] Loopback thread crashed: {e}", flush=True)
 
-    def start_mic(self, device_index=None):
-        self.mic_stream = sd.InputStream(
-            device=device_index,
-            channels=1,
-            samplerate=self.sample_rate,
-            blocksize=self.block_size,
-            callback=self._mic_callback
+    def start_mic(self, device_name=None):
+        """Bắt microphone"""
+        all_mics = [m for m in sc.all_microphones(include_loopback=False)]
+
+        if device_name:
+            matches = [m for m in all_mics if device_name.lower() in str(m).lower()]
+            self.mic_device = matches[0] if matches else all_mics[0]
+        else:
+            self.mic_device = all_mics[0] if all_mics else None
+
+        if self.mic_device is None:
+            return
+
+        self._mic_running = True
+        self._mic_thread = threading.Thread(
+            target=self._mic_loop, daemon=True
         )
-        self.mic_stream.start()
+        self._mic_thread.start()
+
+    def _mic_loop(self):
+        try:
+            with self.mic_device.recorder(
+                samplerate=48000,
+                channels=1,
+                blocksize=self.block_size
+            ) as rec:
+                while self._mic_running and self.mic_enabled:
+                    frame = rec.record(numframes=self.block_size)
+                    mono = frame.flatten().astype(np.float32)
+                    mono = np.nan_to_num(mono, nan=0.0)
+                    # Resample 48000 → 16000
+                    resampled = scipy_signal.resample_poly(mono, 1, 3).astype(np.float32)
+                    self._pending_mic = resampled * self.mic_vol
+        except Exception as e:
+            print(f"[AUDIO ERROR] Mic thread crashed: {e}", flush=True)
 
     def stop_mic(self):
-        if self.mic_stream:
-            try:
-                self.mic_stream.stop()
-                self.mic_stream.close()
-            except Exception:
-                pass
-            self.mic_stream = None
+        self.mic_enabled = False
+        self._mic_running = False
         self._pending_mic = np.zeros(self.block_size, dtype=np.float32)
 
     def stop(self):
-        self.stop_mic()
-        if self.loopback_stream:
-            try:
-                self.loopback_stream.stop()
-                self.loopback_stream.close()
-            except Exception:
-                pass
-            self.loopback_stream = None
-
-    @staticmethod
-    def find_wasapi_loopback_device():
-        # Query devices to find WASAPI loopback
-        try:
-            wasapi_info = sd.query_hostapis()
-            wasapi_api_index = -1
-            for api in wasapi_info:
-                if 'WASAPI' in api['name']:
-                    wasapi_api_index = api['index']
-                    break
-            
-            if wasapi_api_index != -1:
-                devices = sd.query_devices()
-                for dev in devices:
-                    if dev['hostapi'] == wasapi_api_index and dev['max_input_channels'] > 0 and 'loopback' in dev['name'].lower():
-                        return dev['index']
-        except Exception:
-            pass
-        return None
+        self._loopback_running = False
+        self._mic_running = False
+        self._pending_mic = np.zeros(self.block_size, dtype=np.float32)

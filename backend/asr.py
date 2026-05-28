@@ -54,7 +54,14 @@ class AsrEngine:
         segments, info = self.model.transcribe(
             audio_data,
             beam_size=5,
-            language=language
+            language=language if language != "auto" else None,
+            vad_filter=True,
+            vad_parameters=dict(
+                threshold=0.3,
+                min_speech_duration_ms=250,
+                min_silence_duration_ms=500,
+                speech_pad_ms=400,
+            )
         )
         text = "".join([seg.text for seg in segments])
         return text.strip(), info.language

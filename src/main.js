@@ -1,32 +1,26 @@
 // src/main.js
-const { app, BrowserWindow, ipcMain, globalShortcut } = require('electron');
+const { app, BrowserWindow, ipcMain, globalShortcut, protocol } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const child_process = require('child_process');
 const readline = require('readline');
-let init = null;
-let getAuthToken = null;
-
-async function loadPuter() {
-    try {
-        const module = await import('@heyputer/puter.js/src/init.cjs');
-        init = module.init;
-        getAuthToken = module.getAuthToken;
-        console.log("Puter SDK loaded dynamically.");
-    } catch (e) {
-        console.error("Failed to load Puter SDK dynamically:", e);
-    }
-}
-
 
 let isDev = !app.isPackaged;
 let pythonProcess = null;
 let overlayWindow = null;
 let settingsWindow = null;
 
-let isTranslating = false;
-const translationQueue = [];
-let puter = null;
+// Đăng ký custom protocol trước khi app ready
+protocol.registerSchemesAsPrivileged([
+    { 
+        scheme: 'app', 
+        privileges: { 
+            secure: true, 
+            standard: true,
+            supportFetchAPI: true 
+        } 
+    }
+]);
 
 // Global cache for latest status & devices
 let latestStatus = { state: 'downloading_model', message: 'Loading models...' };
@@ -38,10 +32,10 @@ let config = {
     loopback_vol: 1.0,
     mic_vol: 0.0,
     mic_enabled: false,
-    mic_device_index: null,
+    mic_device_name: null,
+    loopback_device_name: null,
     source_lang: "auto",
     target_lang: "English",
-    puterToken: "",
     isLayoutEditMode: false
 };
 
@@ -64,18 +58,6 @@ function saveConfig() {
     }
 }
 
-function initPuterSDK() {
-    const token = config.puterToken || process.env.PUTER_AUTH_TOKEN || '';
-    if (token) {
-        try {
-            puter = init(token);
-            console.log("Puter SDK initialized with token.");
-        } catch (e) {
-            console.error("Error initializing Puter SDK:", e);
-        }
-    }
-}
-
 function sendSettingsToBackend() {
     if (pythonProcess && !pythonProcess.killed) {
         const payload = {
@@ -83,7 +65,8 @@ function sendSettingsToBackend() {
             loopback_vol: config.loopback_vol,
             mic_vol: config.mic_vol,
             mic_enabled: config.mic_enabled,
-            mic_device_index: config.mic_device_index,
+            mic_device_name: config.mic_device_name,
+            loopback_device: config.loopback_device_name,
             source_lang: config.source_lang
         };
         pythonProcess.stdin.write(JSON.stringify(payload) + "\n");
@@ -117,17 +100,21 @@ function spawnBackend() {
             if (data.type === 'transcription') {
                 handleTranscript(data.text);
             } else if (data.type === 'status') {
-                latestStatus = data;
-                if (data.devices) {
-                    latestDevices = data.devices;
+                if (data.state === 'devices') {
+                    settingsWindow?.webContents.send('device-list', data.devices);
+                } else {
+                    latestStatus = data;
+                    settingsWindow?.webContents.send('backend-status', { ...latestStatus });
+                    overlayWindow?.webContents.send('backend-status', { ...latestStatus });
                 }
-                // Forward to both windows
-                settingsWindow?.webContents.send('backend-status', { ...latestStatus, devices: latestDevices });
-                overlayWindow?.webContents.send('backend-status', { ...latestStatus, devices: latestDevices });
             }
         } catch (e) {
             console.error("Failed parsing line from backend stdout:", line, e);
         }
+    });
+
+    pythonProcess.stdout.on('data', (data) => {
+        console.log('[PYTHON RAW OUTPUT]:', data.toString());
     });
 
     pythonProcess.on('error', (err) => {
@@ -146,46 +133,10 @@ function handleTranscript(rawText) {
     const safeText = rawText.replace(/"/g, "'").substring(0, 500).trim();
     if (!safeText) return;
     
-    translationQueue.push(safeText);
-    while (translationQueue.length > 3) {
-        translationQueue.shift();
-    }
-    processQueue();
-}
-
-function processQueue() {
-    if (isTranslating || translationQueue.length === 0) return;
-    
-    if (!puter || !puter.auth.isSignedIn()) {
-        console.log("Skipping translation: Puter SDK not authenticated.");
-        overlayWindow?.webContents.send('auth-required');
-        settingsWindow?.webContents.send('auth-required');
-        return;
-    }
-
-    isTranslating = true;
-    const text = translationQueue.shift();
-    const target = config.target_lang || "English";
-    
-    puter.ai.chat(
-        `Translate this spoken text into ${target}. Output ONLY the direct translation, no quotes or notes. Spoken text: "${text}"`,
-        { model: "gpt-4o-mini" }
-    ).then((res) => {
-        const translatedText = typeof res === 'string' ? res.trim() : (res.message?.content?.toString() || '').trim();
-        overlayWindow?.webContents.send('display-caption', {
-            original: text,
-            translated: translatedText
-        });
-    }).catch(err => {
-        console.error("Puter translation error:", err);
-        overlayWindow?.webContents.send('display-caption', {
-            original: text,
-            translated: `[Translation Error] ${text}`
-        });
-    }).finally(() => {
-        isTranslating = false;
-        // Check queue for next items
-        setTimeout(processQueue, 50);
+    // Forward directly to renderer for Puter AI translation
+    overlayWindow?.webContents.send('translate-caption', {
+        text: safeText,
+        targetLang: config.target_lang || "English"
     });
 }
 
@@ -206,7 +157,11 @@ function createOverlayWindow() {
         }
     });
     
-    overlayWindow.loadFile(path.join(__dirname, 'overlay.html'));
+    overlayWindow.loadURL('app://my-translator/overlay.html');
+    
+    overlayWindow.webContents.on('console-message', (event, level, message) => {
+        console.log('[OVERLAY CONSOLE]:', message);
+    });
     
     // Apply initial layout click-through mode
     applyOverlayClickThrough();
@@ -244,22 +199,31 @@ function createSettingsWindow() {
         }
     });
 
-    settingsWindow.loadFile(path.join(__dirname, 'settings.html'));
+    settingsWindow.loadURL('app://my-translator/settings.html');
+    
+    settingsWindow.webContents.on('console-message', (event, level, message) => {
+        console.log('[SETTINGS CONSOLE]:', message);
+    });
 
     settingsWindow.on('closed', () => {
         settingsWindow = null;
+        if (overlayWindow && !overlayWindow.isDestroyed()) {
+            overlayWindow.close();
+        }
     });
 }
 
 // Setup IPC handlers
 ipcMain.handle('get-settings', () => {
-    return {
-        ...config,
-        authStatus: (puter && puter.auth.isSignedIn()) ? 'connected' : 'disconnected'
-    };
+    return config;
 });
 
 ipcMain.on('update-settings', (event, newSettings) => {
+    if (newSettings.command === 'test_transcript') {
+        console.log('Received test_transcript from settings. Forwarding to overlay.');
+        handleTranscript(newSettings.text);
+        return;
+    }
     config = { ...config, ...newSettings };
     saveConfig();
     
@@ -274,43 +238,6 @@ ipcMain.on('update-settings', (event, newSettings) => {
     overlayWindow?.webContents.send('settings-updated', config);
 });
 
-ipcMain.on('authenticate-puter', async (event) => {
-    console.log("Triggering Puter.js OAuth browser authentication...");
-    
-    // 2 minutes timeout (120,000 ms)
-    const authTimeout = setTimeout(() => {
-        console.error("Puter authentication timed out after 2 minutes.");
-        settingsWindow?.webContents.send('auth-error', "Authentication timed out. Please try again.");
-        overlayWindow?.webContents.send('auth-error', "Authentication timed out. Please try again.");
-    }, 120000);
-
-    try {
-        const token = await getAuthToken();
-        clearTimeout(authTimeout);
-        if (token) {
-            config.puterToken = token;
-            saveConfig();
-            initPuterSDK();
-            
-            event.reply('auth-success');
-            settingsWindow?.webContents.send('auth-success');
-            overlayWindow?.webContents.send('auth-success');
-            
-            // Resume any queued items
-            processQueue();
-        } else {
-            settingsWindow?.webContents.send('auth-error', "No authentication token was returned.");
-            overlayWindow?.webContents.send('auth-error', "No authentication token was returned.");
-        }
-    } catch (err) {
-        clearTimeout(authTimeout);
-        console.error("Puter Auth Error:", err);
-        const errMsg = err && err.message ? err.message : String(err);
-        settingsWindow?.webContents.send('auth-error', errMsg);
-        overlayWindow?.webContents.send('auth-error', errMsg);
-    }
-});
-
 ipcMain.on('window-action', (event, action) => {
     if (action === 'close-settings') {
         settingsWindow?.close();
@@ -322,10 +249,23 @@ ipcMain.on('window-action', (event, action) => {
 });
 
 // App lifecycle
-app.on('ready', async () => {
+app.on('ready', () => {
+    // Serve file qua app:// thay vì file://
+    protocol.registerFileProtocol('app', (request, callback) => {
+        let urlPath = request.url.replace('app://my-translator/', '').replace('app://', '');
+        // handle potential trailing slashes
+        if (urlPath.endsWith('/')) {
+            urlPath = urlPath.substring(0, urlPath.length - 1);
+        }
+        if (urlPath.startsWith('/')) {
+            urlPath = urlPath.substring(1);
+        }
+        const filePath = path.join(__dirname, urlPath.replace(/\//g, path.sep));
+        console.log('[PROTOCOL] Serving:', request.url, '->', filePath);
+        callback({ path: filePath });
+    });
+
     loadConfig();
-    await loadPuter();
-    initPuterSDK();
     createOverlayWindow();
     createSettingsWindow();
     spawnBackend();
@@ -362,7 +302,8 @@ app.on('before-quit', () => {
 });
 
 app.on('window-all-closed', () => {
-    if (process.platform !== 'darwin') {
-        app.quit();
+    if (pythonProcess) {
+        pythonProcess.kill();
     }
+    app.quit();
 });

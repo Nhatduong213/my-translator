@@ -2,14 +2,15 @@
 <html>
 <head>
   <meta charset="UTF-8">
-  <title>Subtitle Overlay</title>
   <link rel="stylesheet" href="overlay.css">
+  <script src="https://js.puter.com/v2/"></script>
 </head>
 <body>
   <div id="subtitle-card" class="glassmorphism">
     <div id="edit-overlay" class="hidden">Layout Edit Mode (Drag to Move / Ctrl+Shift+L to Exit)</div>
-    <div id="translated-text">Waiting for speech...</div>
-    <div id="original-text"></div>
+    <div id="caption-container">
+      <div class="caption-line" style="opacity: 1;">Waiting for speech...</div>
+    </div>
     <div id="status-container">
       <div id="transcribing-dot" class="pulsing-dot hidden"></div>
       <span id="status-message" class="status-msg hidden">Listening</span>
@@ -19,18 +20,104 @@
   <script>
     const subtitleCard = document.getElementById('subtitle-card');
     const editOverlay = document.getElementById('edit-overlay');
-    const translatedText = document.getElementById('translated-text');
-    const originalText = document.getElementById('original-text');
+    const captionContainer = document.getElementById('caption-container');
     const transcribingDot = document.getElementById('transcribing-dot');
     const statusMessage = document.getElementById('status-message');
-
-    window.electronAPI.onDisplayCaption((caption) => {
-      translatedText.innerText = caption.translated;
-      originalText.innerText = caption.original;
-      
-      // Auto scroll or fade-out effects could go here, but a clean text replace is standard.
-    });
     
+    const MAX_LINES = 3;
+    let captionHistory = [];
+
+    let isTranslating = false;
+    const translationQueue = [];
+
+    console.log('electronAPI:', window.electronAPI);
+
+    window.electronAPI.onTranslateCaption((caption) => {
+      console.log('CAPTION RECEIVED IN OVERLAY:', caption);
+      translationQueue.push(caption);
+      while (translationQueue.length > 3) {
+          translationQueue.shift();
+      }
+      processQueue();
+    });
+
+    async function processQueue() {
+        if (isTranslating || translationQueue.length === 0) return;
+        
+        if (!puter.auth.isSignedIn()) {
+            translatedText.innerText = "Please link your Puter Account in Settings";
+            return;
+        }
+
+        isTranslating = true;
+        const caption = translationQueue.shift();
+        const { text, targetLang } = caption;
+        
+        try {
+            const res = await puter.ai.chat(
+                `Translate this spoken text into ${targetLang}. Output ONLY the direct translation, no quotes or notes. Spoken text: "${text}"`,
+                { model: "gpt-4o-mini" }
+            );
+            
+            let translatedStr = '';
+            if (typeof res === 'string') {
+                translatedStr = res.trim();
+            } else if (res?.message?.content && Array.isArray(res.message.content)) {
+                // Handle complex object from claude/puter API
+                translatedStr = res.message.content.map(c => c.text || '').join('').trim();
+            } else if (res?.message?.content) {
+                translatedStr = res.message.content.toString().trim();
+            }
+            addCaption(translatedStr, text);
+        } catch (err) {
+            console.error("Puter translation error:", err);
+            addCaption(`[Translation Error] ${text}`, text);
+        } finally {
+            isTranslating = false;
+            setTimeout(processQueue, 50);
+        }
+    }
+
+    function addCaption(translated, original) {
+        if (!translated || !translated.trim()) return;
+        
+        captionHistory.push({ translated: translated.trim(), original: original || '' });
+        
+        if (captionHistory.length > MAX_LINES) {
+            captionHistory.shift();
+        }
+        
+        renderCaptions();
+    }
+
+    function renderCaptions() {
+        captionContainer.innerHTML = '';
+        
+        captionHistory.forEach((item, index) => {
+            const isLatest = index === captionHistory.length - 1;
+            const opacity = 0.4 + (index / (captionHistory.length - 1 || 1)) * 0.6;
+            
+            const wrapper = document.createElement('div');
+            wrapper.className = 'caption-block';
+            wrapper.style.opacity = opacity;
+            
+            if (item.original) {
+                const orig = document.createElement('div');
+                orig.className = 'caption-original';
+                orig.textContent = item.original;
+                wrapper.appendChild(orig);
+            }
+            
+            const trans = document.createElement('div');
+            trans.className = isLatest ? 'caption-line latest' : 'caption-line';
+            trans.textContent = item.translated;
+            wrapper.appendChild(trans);
+            
+            captionContainer.appendChild(wrapper);
+        });
+    }
+
+
     window.electronAPI.onBackendStatus((status) => {
       if (status.state === 'transcribing') {
         transcribingDot.classList.remove('hidden');
@@ -62,6 +149,7 @@
         editOverlay.classList.add('hidden');
       }
     });
+
   </script>
 </body>
 </html>

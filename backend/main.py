@@ -15,7 +15,6 @@ import time
 import numpy as np
 
 from audio_capture import AudioStreamMixer
-from vad import SileroVAD
 from asr import AsrEngine
 
 mixer = None
@@ -88,8 +87,15 @@ def monitor_stdin():
                         sys.stderr.write("Microphone stopped.\n")
                     elif new_mic_enabled and mixer.mic_enabled and mixer.mic_stream is None:
                         # Safety fallback
-                        mixer.start_mic(mic_device_index)
-                    sys.stderr.flush()
+                        pass
+                    
+                    # Update loopback device
+                    loopback_device = cmd.get("loopback_device", None)
+                    if loopback_device and loopback_device != "":
+                        sys.stderr.write(f"Switching loopback to: {loopback_device}\n")
+                        mixer.switch_loopback(loopback_device)
+                        sys.stderr.flush()
+                        
         except Exception as e:
             sys.stderr.write(f"Error handling stdin: {str(e)}\n")
             sys.stderr.flush()
@@ -118,27 +124,14 @@ def transcribe_and_emit(chunks):
 
 
 def get_audio_devices():
-    import sounddevice as sd
-    devices = []
-    try:
-        device_list = sd.query_devices()
-        hostapis = sd.query_hostapis()
-        for idx, dev in enumerate(device_list):
-            api_name = ""
-            if 0 <= dev['hostapi'] < len(hostapis):
-                api_name = hostapis[dev['hostapi']]['name']
-            
-            devices.append({
-                "index": idx,
-                "name": dev['name'],
-                "hostapi": api_name,
-                "max_input_channels": int(dev['max_input_channels']),
-                "max_output_channels": int(dev['max_output_channels']),
-                "default_samplerate": float(dev['default_samplerate'])
-            })
-    except Exception as e:
-        sys.stderr.write(f"Failed to query audio devices: {str(e)}\n")
-    return devices
+    import soundcard as sc
+    loopbacks = [str(m) for m in sc.all_microphones(include_loopback=True)
+                 if 'loopback' in str(m).lower()]
+    mics = [str(m) for m in sc.all_microphones(include_loopback=False)]
+    return {
+        "loopbacks": [{"name": n} for n in loopbacks],
+        "mics": [{"name": m} for m in mics]
+    }
 
 def main():
     global mixer, vad, asr, running
@@ -146,9 +139,7 @@ def main():
     print(json.dumps({"type": "status", "state": "downloading_model", "message": "Loading models..."}), flush=True)
     
     try:
-        # SileroVAD downloads/loads local ONNX model
-        vad = SileroVAD()
-        # Initialize faster-whisper base model (or tiny for local speed if required, but default to base)
+        # Initialize faster-whisper base model
         asr = AsrEngine(model_size="base")
     except Exception as e:
         print(json.dumps({"type": "status", "state": "error", "message": f"Initialization failed: {str(e)}"}), flush=True)
@@ -173,56 +164,49 @@ def main():
     stdin_thread = threading.Thread(target=monitor_stdin, daemon=True)
     stdin_thread.start()
     
-    print(json.dumps({"type": "status", "state": "listening", "message": "Listening...", "devices": get_audio_devices()}), flush=True)
+    print(json.dumps({"type": "status", "state": "devices", "devices": get_audio_devices()}), flush=True)
+    print(json.dumps({"type": "status", "state": "listening", "message": "Listening..."}), flush=True)
     
-    speech_buffer = []
-    is_speaking = False
-    consecutive_speech_chunks = 0
-    consecutive_silence_chunks = 0
+    SAMPLE_RATE = 16000
+    MAX_SECONDS = 8
+    MIN_SECONDS = 2
+    SILENCE_THRESHOLD = 0.008
+    SILENCE_FRAMES = 20
     
+    MAX_SIZE = SAMPLE_RATE * MAX_SECONDS
+    MIN_SIZE = SAMPLE_RATE * MIN_SECONDS
+
+    buffer = []
+    silence_count = 0
+
     while running:
         try:
             # 32ms float32 chunk from mixer queue (512 samples at 16kHz)
-            # Timeout of 0.5s so we check loop variables regularly
-            frame = mixer.audio_queue.get(timeout=0.5)
+            chunk = mixer.audio_queue.get(timeout=0.5)
         except Exception:
-            # Queue empty / timeout
             continue
             
-        prob = vad.process_frame(frame)
+        buffer.extend(chunk)
+        vol = np.abs(chunk).max()
         
-        if not is_speaking:
-            vad.pre_roll.append(frame)
-            if prob > 0.5:
-                consecutive_speech_chunks += 1
-                if consecutive_speech_chunks >= 2: # 64ms speech detected
-                    is_speaking = True
-                    consecutive_speech_chunks = 0
-                    speech_buffer = list(vad.pre_roll)
-                    print(json.dumps({"type": "status", "state": "transcribing", "message": "Speech detected..."}), flush=True)
-            else:
-                consecutive_speech_chunks = 0
+        # Đếm silence
+        if vol < SILENCE_THRESHOLD:
+            silence_count += 1
         else:
-            speech_buffer.append(frame)
-            if prob < 0.35:
-                consecutive_silence_chunks += 1
-                if consecutive_silence_chunks >= 15: # 480ms silence detected (15 * 32ms)
-                    is_speaking = False
-                    consecutive_silence_chunks = 0
-                    # Transcribe captured audio segment
-                    transcribe_and_emit(speech_buffer)
-                    speech_buffer = []
-                    vad.reset_states()
-                    print(json.dumps({"type": "status", "state": "listening", "message": "Listening..."}), flush=True)
-            else:
-                consecutive_silence_chunks = 0
-                
-            # 15s safeguard limit (15 * 1000 / 32 = 468 frames)
-            if len(speech_buffer) >= 468:
-                transcribe_and_emit(speech_buffer)
-                speech_buffer = []
-                vad.reset_states()
-                print(json.dumps({"type": "status", "state": "transcribing", "message": "Continuing speech capture..."}), flush=True)
+            silence_count = 0
+            
+        should_transcribe = (
+            len(buffer) >= MAX_SIZE or
+            (len(buffer) >= MIN_SIZE and silence_count >= SILENCE_FRAMES)
+        )
+        
+        if should_transcribe:
+            audio_data = np.array(buffer, dtype=np.float32)
+            buffer = []
+            silence_count = 0
+            
+            # Send directly to Whisper with built-in VAD
+            transcribe_and_emit([audio_data])
 
 if __name__ == "__main__":
     main()

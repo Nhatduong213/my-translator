@@ -66,36 +66,62 @@ body {
   text-shadow: 0 0 8px rgba(6, 182, 212, 0.8);
 }
 
-/* Subtitle primary/secondary texts */
-#translated-text {
-  font-size: 26px;
-  font-weight: bold;
-  color: #ffffff;
-  text-align: center;
-  line-height: 1.35;
-  letter-spacing: 0.5px;
-  /* 4-way black outline shadow for total readability */
-  text-shadow: 
-    -2px -2px 0 #000, 
-     2px -2px 0 #000, 
-    -2px  2px 0 #000, 
-     2px  2px 0 #000, 
-     0px  3px 8px rgba(0, 0, 0, 0.95);
+#caption-container {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
 }
 
-#original-text {
-  font-size: 16px;
-  font-weight: 500;
-  color: rgba(226, 232, 240, 0.75);
-  margin-top: 6px;
-  text-align: center;
-  line-height: 1.25;
-  text-shadow: 
-    -1px -1px 0 #000, 
-     1px -1px 0 #000, 
-    -1px  1px 0 #000, 
-     1px  1px 0 #000, 
-     0px  2px 4px rgba(0, 0, 0, 0.9);
+.caption-block {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    transition: opacity 0.3s ease;
+}
+
+/* Dòng nguyên bản — nhỏ, mờ, italic */
+.caption-original {
+    font-family: 'Outfit', sans-serif;
+    font-size: 13px;
+    font-weight: 400;
+    font-style: italic;
+    color: rgba(255, 255, 255, 0.6);
+    text-align: center;
+    text-shadow: 
+        -1px -1px 0 #000,
+         1px -1px 0 #000,
+        -1px  1px 0 #000,
+         1px  1px 0 #000;
+    line-height: 1.3;
+}
+
+/* Dòng dịch — to, trắng/vàng */
+.caption-line {
+    font-size: 22px;
+    font-weight: 600;
+    color: #ffffff;
+    text-align: center;
+    text-shadow: 
+        -2px -2px 0 #000,
+         2px -2px 0 #000,
+        -2px  2px 0 #000,
+         2px  2px 0 #000,
+         0px  3px 8px rgba(0,0,0,0.95);
+    line-height: 1.4;
+}
+
+.caption-line.latest {
+    color: #ffe566;
+    font-size: 24px;
+    animation: slideIn 0.25s ease-out;
+}
+
+/* Animation câu mới xuất hiện */
+@keyframes slideIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
 }
 
 /* Status indicator container */

@@ -19,4 +19,12 @@
 | task-11 | Dynamic Import for Puter.js | completed | Refactored main.js to dynamically import @heyputer/puter.js/src/init.cjs to avoid CJS/ESM conflict. Tested dev execution and successfully packaged production setup.exe. |
 | task-12 | Standard Streams & Console Hide | completed | Added sys.stdout/stderr NoneType guards in Python backend, added windowsHide: true in Electron spawn configuration, and successfully recompiled PyInstaller backend and Electron Setup installer. |
 | task-13 | Dynamic WASAPI Loopback Channels | completed | Auto-detected input device channels dynamically, updated mono/stereo/multi-channel downmix logic, ran test suites, and recompiled the backend and setup binaries successfully. |
-
+| task-14 | Patch open.default for Puter.js | completed | Applied monkey-patch to `open` before dynamic import of `init.cjs` to resolve `open.default is not a function` crash during authentication. |
+| task-15 | Application Termination Lifecycle | completed | Refactored `src/main.js` window and app close events to ensure backend child process kills and overlay window closes when settings are closed. |
+| task-16 | Soundcard Loopback Integration | completed | Swapped `sounddevice` for `soundcard` in `audio_capture.py` to reliably capture WASAPI system audio output (loopback) on Windows without missing devices. |
+| task-17 | Default Speaker Auto-Match | completed | Updated `audio_capture.py` to prioritize matching the system's `default_speaker().name` rather than blindly taking the first loopback, preventing silent captures from inactive interfaces like S/PDIF. |
+| task-18 | Renderer Puter.js Migration | completed | Move `@heyputer/puter.js` integration from Node.js backend to Renderer via CDN, refactor translation queue into `overlay.html`, and update IPC. |
+| task-19 | Loopback Device UI Selection | completed | Added explicit Loopback/Speaker selection dropdown in `settings.html` and broadcast device list via IPC from `soundcard` to fix silent WASAPI loops over RDP. |
+| task-20 | Custom Electron Protocol | completed | Register `app://` custom protocol in Electron to serve HTML files securely, bypassing Puter.js's `file:///` protocol restriction. |
+| task-21 | Whisper VAD & Dual Subtitles | completed | Replaced standalone Silero VAD with `faster-whisper` built-in VAD filter, implemented smart endpointing logic, and upgraded UI to dual-language HBO style layout with rolling history buffer. |
+| task-22 | Final Re-Packaging | completed | Successfully rebuilt Python backend via PyInstaller and packaged the Electron installer setup to `dist/`. |
